@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Sports
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1450,6 +1451,7 @@ open class MainActivity : ComponentActivity() {
                                 )
                             )
                             add(DrawerItem(route = Screen.LiveTv.route, label = "Live TV", icon = Icons.Default.LiveTv))
+                            add(DrawerItem(route = Screen.Sports.route, label = "Sports", icon = Icons.Default.Sports))
                             if (calendarInMenu) {
                                 add(
                                     DrawerItem(
@@ -3072,6 +3074,7 @@ internal fun appRootRoutes(discoverInSidebar: Boolean, calendarInMenu: Boolean, 
     if (scoutInMenu) add(Screen.Scout.route)
     add(Screen.Library.route)
     add(Screen.LiveTv.route)
+    add(Screen.Sports.route)
     if (calendarInMenu) add(Screen.Calendar.route)
     add(Screen.Settings.route)
     if (discoverInSidebar) add(Screen.Discover.route)

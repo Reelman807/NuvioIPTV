@@ -1430,6 +1430,13 @@ private fun PlaybackNavHost(
             )
         }
 
+        rootComposable(Screen.Sports.route) {
+            com.nuvio.tv.livetv.ui.ArcSportsScreen(
+                showBuiltInHeader = !hideBuiltInHeaders,
+                onOpenLiveTv = { navController.navigate(Screen.LiveTv.route) { launchSingleTop = true } }
+            )
+        }
+
         rootComposable(Screen.LiveTv.route) {
             com.nuvio.tv.livetv.ui.ArcLiveTvScreen(showBuiltInHeader = !hideBuiltInHeaders)
         }

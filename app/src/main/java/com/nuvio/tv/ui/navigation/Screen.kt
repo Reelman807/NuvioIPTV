@@ -158,6 +158,7 @@ sealed class Screen(val route: String) {
     data object Library : Screen("library")
     data object Calendar : Screen("calendar")
     data object LiveTv : Screen("live_tv")
+    data object Sports : Screen("sports")
     data object Settings : Screen("settings")
     data object Tracking : Screen("trakt")
     data object TmdbSettings : Screen("tmdb_settings")
