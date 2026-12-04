@@ -1430,6 +1430,10 @@ private fun PlaybackNavHost(
             )
         }
 
+        rootComposable(Screen.LiveTv.route) {
+            com.nuvio.tv.livetv.ui.ArcLiveTvScreen(showBuiltInHeader = !hideBuiltInHeaders)
+        }
+
         rootComposable(Screen.Calendar.route) {
             com.nuvio.tv.ui.screens.calendar.CalendarScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
