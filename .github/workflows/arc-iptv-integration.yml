@@ -74,11 +74,14 @@ jobs:
       - name: Test IPTV and sports foundations and compile fullDebug
         run: ./gradlew :app:testFullDebugUnitTest --tests 'com.nuvio.tv.livetv.*' :app:assembleFullDebug --stacktrace
 
+      - name: List generated APKs
+        run: find app/build/outputs/apk/full/debug -type f -name '*.apk' -print
+
       - name: Upload experimental APK (not an IPTV release)
         uses: actions/upload-artifact@v7
         with:
           name: arc-iptv-foundation-test-only
-          path: app/build/outputs/apk/full/debug/app-full-universal-debug.apk
-          archive: false
+          path: app/build/outputs/apk/full/debug/*.apk
+          archive: true
           if-no-files-found: error
           retention-days: 7
