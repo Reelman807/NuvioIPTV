@@ -90,17 +90,17 @@ internal class IptvProviderClient(
         val allowed = user.optJSONArray("allowed_output_formats")?.let { arr ->
             (0 until arr.length()).map { arr.optString(it).lowercase() }.toSet()
         }.orEmpty()
-        val categories = try {
+        val categories: Map<String, String> = try {
             request(source, action("get_live_categories")) { body ->
                 val arr = JSONArray(body.string())
-                buildMap {
+                buildMap<String, String> {
                     for (i in 0 until arr.length()) {
                         val row = arr.optJSONObject(i) ?: continue
                         put(row.optString("category_id"), row.optString("category_name"))
                     }
                 }
             }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyMap() }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyMap<String, String>() }
 
         scratchDir.mkdirs()
         val temp = File.createTempFile("iptv-", ".m3u", scratchDir)
