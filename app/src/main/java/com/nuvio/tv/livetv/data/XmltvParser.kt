@@ -314,7 +314,7 @@ object XmltvParser {
      * cases ("ᴺᴱᵂ", "ᴺᵉʷ"). Adding " (New)" on top of those showed the mark twice.
      */
     private fun saysNew(title: String): Boolean =
-        NEW_IN_TITLE.containsMatchIn(title) || "new" in com.nuvio.tv.livetv.ui.LiveTvSearchBridge.smallWords(title)
+        NEW_IN_TITLE.containsMatchIn(title) || "new" in GuideSmallWords.smallWords(title)
 
     private val yearInParens = Regex("""\((19\d{2}|20\d{2})\)""")
 
