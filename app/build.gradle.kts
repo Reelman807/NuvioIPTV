@@ -133,7 +133,7 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "com.nuvio.tv.test"
+        applicationId = "com.nuvio.tv.arciptv"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 24
         targetSdk = 36
@@ -201,10 +201,10 @@ android {
         buildConfigField("String", "SPONSOR_NAMES", buildConfigString(sponsorNames))
 
         // One beta stream for this fork, including GitHub prereleases.
-        buildConfigField("String", "GITHUB_OWNER", "\"ysosrs123\"")
-        buildConfigField("String", "GITHUB_REPO", "\"NuvioTV-Fork\"")
-        buildConfigField("String", "GITHUB_REPO_NEW_NAME", "\"Nuvio-Arc\"")
-        buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "true")
+        buildConfigField("String", "GITHUB_OWNER", "\"Reelman807\"")
+        buildConfigField("String", "GITHUB_REPO", "\"NuvioIPTV\"")
+        buildConfigField("String", "GITHUB_REPO_NEW_NAME", "\"NuvioIPTV\"")
+        buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "false")
     }
 
     flavorDimensions += "distribution"
