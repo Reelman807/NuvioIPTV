@@ -2,6 +2,7 @@ package com.nuvio.tv.livetv.data
 
 import com.nuvio.tv.livetv.model.PlaylistSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import okhttp3.HttpUrl
@@ -62,6 +63,40 @@ internal class IptvProviderClient(
             } catch (_: Exception) {
                 throw ProviderError("Unable to read the provider's channel list")
             }
+        }
+
+    /**
+     * A bounded current/next guide preview using the imported XMLTV parser.
+     * Only exact playlist tvg-ids are matched; never guess by channel name.
+     */
+    suspend fun loadGuide(source: PlaylistSource, urls: List<String>, ids: Set<String>,
+                          now: Long = System.currentTimeMillis()): Map<String, List<com.nuvio.tv.livetv.model.EpgProgram>> =
+        withContext(Dispatchers.IO) {
+            if (ids.isEmpty() || urls.isEmpty()) return@withContext emptyMap()
+            val result = LinkedHashMap<String, List<com.nuvio.tv.livetv.model.EpgProgram>>()
+            var successful = false
+            for (link in urls.distinct().take(8)) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                try {
+                    val parsed = request(source, url(link)) { body ->
+                        decoded(body.byteStream()).use { stream ->
+                            XmltvParser.parse(stream, now, now + 12 * 3_600_000L,
+                                keepUnlisted = { it in ids }) { ids }
+                        }
+                    }
+                    if (parsed.error == null || parsed.programs.isNotEmpty()) {
+                        successful = true
+                        for ((id, programs) in parsed.programs) {
+                            if (id !in result && programs.isNotEmpty()) {
+                                result[id] = programs.take(64)
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* Try the next supplied guide without logging credentials. */ }
+            }
+            if (!successful) throw ProviderError("Unable to read the programme guide")
+            result
         }
 
     private fun loadM3u(source: PlaylistSource): ImportResult {

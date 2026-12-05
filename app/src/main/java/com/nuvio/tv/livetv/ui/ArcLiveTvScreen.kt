@@ -35,6 +35,9 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.LocalContentFocusRequester
 import com.nuvio.tv.livetv.data.IptvProviderClient
 import com.nuvio.tv.livetv.data.M3uEntry
+import com.nuvio.tv.livetv.data.ArcProviderStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.nuvio.tv.livetv.model.PlaylistSource
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.CancellationException
@@ -51,10 +54,13 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     val scope = rememberCoroutineScope()
     val client = remember { IptvProviderClient() }
     val contentFocus = LocalContentFocusRequester.current
-    var xtream by remember { mutableStateOf(false) }
-    var address by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    val store = remember(context) { ArcProviderStore(context.applicationContext) }
+    var xtream by remember { mutableStateOf(session.source?.isXtream == true) }
+    var address by remember { mutableStateOf(session.source?.let { if (it.isXtream) it.xtreamServer else it.url }.orEmpty()) }
+    var username by remember { mutableStateOf(session.source?.xtreamUsername.orEmpty()) }
+    var password by remember { mutableStateOf(session.source?.xtreamPassword.orEmpty()) }
+    var rememberProvider by remember { mutableStateOf(false) }
+    var guideLoading by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val channels = session.channels
@@ -62,6 +68,22 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     var query by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<M3uEntry?>(null) }
     var editing by remember { mutableStateOf(channels.isEmpty()) }
+
+    LaunchedEffect(store) {
+        try {
+            val saved = withContext(Dispatchers.IO) { store.read() }
+            if (saved != null) {
+                rememberProvider = true
+                if (session.source == null && address.isBlank()) {
+                    xtream = saved.isXtream
+                    address = if (saved.isXtream) saved.xtreamServer else saved.url
+                    username = saved.xtreamUsername
+                    password = saved.xtreamPassword
+                }
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { message = "Saved provider could not be read. Enter the details again." }
+    }
 
     playing?.let { channel ->
         BackHandler { playing = null }
@@ -78,7 +100,7 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Add your IPTV provider", color = NuvioTheme.colors.TextPrimary,
                     style = MaterialTheme.typography.titleLarge)
-                Text("Use a playlist or account you are authorized to access. Preview: channels are kept while the app session is open; login details are not saved.",
+                Text("Use a playlist or account you are authorized to access. Provider details can optionally be saved encrypted on this device.",
                     color = NuvioTheme.colors.TextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LiveButton(if (!xtream) "M3U (selected)" else "M3U",
@@ -92,6 +114,32 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                     LiveField(password, { password = it }, "Password", secret = true)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LiveButton(if (rememberProvider) "Save provider: On" else "Save provider: Off",
+                        enabled = !loading) {
+                        rememberProvider = !rememberProvider
+                        if (!rememberProvider) scope.launch {
+                            try { withContext(Dispatchers.IO) { store.clear() } }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { message = "Unable to clear saved details" }
+                        }
+                    }
+                    LiveButton("Clear saved details", enabled = !loading) {
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { store.clear() }
+                                rememberProvider = false
+                                session.source = null
+                                session.channels = emptyList()
+                                session.guideUrls = emptyList()
+                                session.guide = emptyMap()
+                                address = ""; username = ""; password = ""
+                                message = "Provider details cleared"
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { message = "Unable to clear saved details" }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LiveButton(if (loading) "Importing channels..." else "Import channels",
                         enabled = !loading && address.isNotBlank()) {
                         loading = true
@@ -102,11 +150,22 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                         scope.launch {
                             try {
                                 val result = client.load(source, context.cacheDir)
+                                session.source = source
                                 session.channels = result.channelList.entries
+                                session.guideUrls = result.guideUrls
+                                session.guide = emptyMap()
+                                session.guideTime = 0L
+                                val saveFailed = try {
+                                    withContext(Dispatchers.IO) {
+                                        if (rememberProvider) store.write(source) else store.clear()
+                                    }
+                                    false
+                                } catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { true }
                                 group = null
                                 query = ""
                                 editing = false
-                                message = "${channels.size} channels imported"
+                                message = "${session.channels.size} channels imported" + if (saveFailed) " · could not save settings" else ""
                             } catch (e: CancellationException) { throw e }
                             catch (e: IptvProviderClient.ProviderError) { message = e.message }
                             catch (_: Exception) { message = "Unable to import channels" }
@@ -122,7 +181,24 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                 channels.filter { (group == null || it.group == group) && it.name.contains(query, true) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                LiveButton("Change provider", Modifier.focusRequester(contentFocus)) { editing = true }
+                LiveButton("Change provider", Modifier.focusRequester(contentFocus), enabled = !guideLoading) { editing = true }
+                LiveButton(if (guideLoading) "Loading guide…" else "Refresh guide",
+                    enabled = !guideLoading && session.guideUrls.isNotEmpty()) {
+                    val source = session.source ?: return@LiveButton
+                    guideLoading = true
+                    scope.launch {
+                        try {
+                            val at = System.currentTimeMillis()
+                            val ids = session.channels.mapNotNull { it.tvgId }.toSet()
+                            val guide = client.loadGuide(source, session.guideUrls, ids, at)
+                            session.guide = guide
+                            session.guideTime = at
+                            message = if (guide.isEmpty()) "No matching guide listings" else "Guide loaded for ${guide.size} channel IDs"
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { message = "Unable to refresh the guide" }
+                        finally { guideLoading = false }
+                    }
+                }
                 Text("${visible.size} channels", color = NuvioTheme.colors.TextSecondary)
             }
             LiveField(query, { query = it }, "Search channels")
@@ -135,11 +211,19 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                 }
                 LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(visible) { channel ->
+                        val listings = session.guide[channel.tvgId].orEmpty()
+                        val now = System.currentTimeMillis()
+                        val current = listings.firstOrNull { it.isLive(now) }
+                        val next = listings.firstOrNull { it.startMs > now }
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         LiveButton(channel.name, Modifier.fillMaxWidth()) {
                             if (channel.drm != null) message = "Protected channels are not supported in this preview"
                             else if (!channel.url.startsWith("http://", true) && !channel.url.startsWith("https://", true))
                                 message = "This channel format is not supported in the preview"
                             else { message = null; playing = channel }
+                        }
+                        current?.let { Text("Now: ${it.title}", color = NuvioTheme.colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        next?.let { Text("Next: ${it.title}", color = NuvioTheme.colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                     }
                 }
