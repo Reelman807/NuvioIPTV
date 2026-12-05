@@ -68,6 +68,7 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     var query by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<M3uEntry?>(null) }
     var editing by remember { mutableStateOf(channels.isEmpty()) }
+    var showTimeline by remember { mutableStateOf(false) }
 
     LaunchedEffect(store) {
         try {
@@ -88,6 +89,21 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     playing?.let { channel ->
         BackHandler { playing = null }
         ArcLivePlayer(channel, onBack = { playing = null })
+        return
+    }
+    if (showTimeline && session.guide.isNotEmpty()) {
+        BackHandler { showTimeline = false }
+        val visible = remember(channels, group, query) {
+            channels.filter { (group == null || it.group == group) && it.name.contains(query, true) }
+        }
+        ArcGuideScreen(visible, session.guide, session.guideTime,
+            onBack = { showTimeline = false },
+            onPlay = { channel ->
+                if (channel.drm != null || !(channel.url.startsWith("http://", true) || channel.url.startsWith("https://", true))) {
+                    showTimeline = false
+                    message = "This channel format is not supported in the preview"
+                } else playing = channel
+            })
         return
     }
     Column(Modifier.fillMaxSize().background(NuvioTheme.colors.Background)
@@ -199,6 +215,7 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                         finally { guideLoading = false }
                     }
                 }
+                if (session.guide.isNotEmpty()) LiveButton("TV guide") { showTimeline = true }
                 Text("${visible.size} channels", color = NuvioTheme.colors.TextSecondary)
             }
             LiveField(query, { query = it }, "Search channels")
@@ -249,7 +266,7 @@ private fun LiveField(value: String, onChange: (String) -> Unit, label: String, 
 }
 
 @Composable
-private fun LiveButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun LiveButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     Button(onClick = onClick, modifier = modifier, enabled = enabled,
         colors = ButtonDefaults.colors(containerColor = NuvioTheme.colors.BackgroundCard,
             contentColor = NuvioTheme.colors.TextPrimary,
