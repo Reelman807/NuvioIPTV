@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -16,7 +17,11 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.LocalContentFocusRequester
 import com.nuvio.tv.livetv.sports.ArcSportsFeed
-import com.nuvio.tv.livetv.sports.ArcBroadcasterMatcher
+import com.nuvio.tv.livetv.sports.ArcGameMatcher
+import com.nuvio.tv.livetv.data.IptvProviderClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import com.nuvio.tv.livetv.data.M3uEntry
 import com.nuvio.tv.livetv.sports.GameState
 import com.nuvio.tv.livetv.sports.SportsEvent
@@ -29,6 +34,10 @@ import java.util.Date
 @Composable
 internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean = true, onOpenLiveTv: () -> Unit) {
     val leagues = remember { ArcSportsFeed.leagues }
+    val scope = rememberCoroutineScope()
+    val guideClient = remember { IptvProviderClient() }
+    var guideLoading by remember { mutableStateOf(false) }
+    var guideMessage by remember { mutableStateOf<String?>(null) }
     val feed = remember { ArcSportsFeed() }
     val focus = LocalContentFocusRequester.current
     var league by remember { mutableStateOf(leagues.firstOrNull()) }
@@ -57,20 +66,57 @@ internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     val game = selectedEvent
     if (game != null) {
         BackHandler { selectedEvent = null }
-        val matches = remember(game, session.channels) { ArcBroadcasterMatcher.match(game.broadcasts, session.channels) }
+        var matches by remember(game) { mutableStateOf(emptyList<ArcGameMatcher.Match>()) }
+        var matching by remember(game) { mutableStateOf(true) }
+        val channels = session.channels
+        val guide = session.guide
+        LaunchedEffect(game, channels, guide) {
+            matching = true
+            matches = withContext(Dispatchers.Default) { ArcGameMatcher.match(game, channels, guide) }
+            matching = false
+        }
         Column(Modifier.fillMaxSize().background(NuvioTheme.colors.Background).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SportsButton("Back to games", Modifier.focusRequester(focus)) { selectedEvent = null }
             Text(game.title, style = MaterialTheme.typography.headlineMedium, color = NuvioTheme.colors.TextPrimary)
-            Text("Possible matches from your playlist · broadcast not verified", color = NuvioTheme.colors.TextSecondary)
+            Text("Guide matches first · playback availability is not verified", color = NuvioTheme.colors.TextSecondary)
             if (session.channels.isEmpty()) Text("Import your authorized IPTV playlist first.", color = NuvioTheme.colors.TextPrimary)
-            else if (matches.isEmpty()) Text("No matching broadcaster names were found. Browse your channels manually.", color = NuvioTheme.colors.TextPrimary)
-            SportsButton("Open Live TV") { onOpenLiveTv() }
+            else if (matching) Text("Finding matching channels…", color = NuvioTheme.colors.TextSecondary)
+            else if (matches.isEmpty()) Text("No guide or broadcaster matches found. Browse your channels manually.", color = NuvioTheme.colors.TextPrimary)
+            if (session.guide.isEmpty() && session.guideUrls.isNotEmpty()) {
+                Text("Refresh the guide to look for the game itself.", color = NuvioTheme.colors.TextSecondary)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SportsButton("Open Live TV") { onOpenLiveTv() }
+                if (session.guideUrls.isNotEmpty() && !guideLoading) SportsButton("Refresh guide") {
+                    val source = session.source ?: return@SportsButton
+                    guideLoading = true
+                    guideMessage = null
+                    scope.launch {
+                        try {
+                            val at = System.currentTimeMillis()
+                            val result = guideClient.loadGuide(source, session.guideUrls,
+                                session.channels.mapNotNull { it.tvgId }.toSet(), at)
+                            if (session.source == source) {
+                                session.guide = result
+                                session.guideTime = at
+                                guideMessage = if (result.isEmpty()) "No matching guide listings" else "Guide refreshed"
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { guideMessage = "Unable to refresh the guide" }
+                        finally { guideLoading = false }
+                    }
+                }
+            }
+            if (guideLoading) Text("Loading programme guide…", color = NuvioTheme.colors.TextSecondary)
+            guideMessage?.let { Text(it, color = NuvioTheme.colors.TextSecondary) }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(matches) { match ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         SportsButton(match.channel.name, Modifier.fillMaxWidth()) { playing = match.channel }
-                        Text("Listed broadcaster: ${match.broadcaster}", color = NuvioTheme.colors.TextSecondary)
+                        Text(match.program?.let {
+                            "Guide: ${it.title} · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.startMs))
+                        } ?: "Broadcaster suggestion: ${match.broadcaster.orEmpty()}", color = NuvioTheme.colors.TextSecondary)
                     }
                 }
             }
