@@ -117,6 +117,7 @@ private fun PlaybackNavHost(
 ) {
     val playbackAvailability = LocalPlaybackAvailability.current
     val context = LocalContext.current
+    val iptvSession = androidx.compose.runtime.remember { com.nuvio.tv.livetv.ui.ArcIptvSession() }
     val scoutNav: com.nuvio.tv.ui.screens.scout.ScoutNavViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val scoutMixNav: com.nuvio.tv.ui.screens.scout.ScoutMixNavViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     fun isStreamToPlayer(from: String, to: String): Boolean {
@@ -1432,13 +1433,14 @@ private fun PlaybackNavHost(
 
         rootComposable(Screen.Sports.route) {
             com.nuvio.tv.livetv.ui.ArcSportsScreen(
+                session = iptvSession,
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onOpenLiveTv = { navController.navigate(Screen.LiveTv.route) { launchSingleTop = true } }
             )
         }
 
         rootComposable(Screen.LiveTv.route) {
-            com.nuvio.tv.livetv.ui.ArcLiveTvScreen(showBuiltInHeader = !hideBuiltInHeaders)
+            com.nuvio.tv.livetv.ui.ArcLiveTvScreen(session = iptvSession, showBuiltInHeader = !hideBuiltInHeaders)
         }
 
         rootComposable(Screen.Calendar.route) {

@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
  * Credentials stay in this screen's memory and are not put into navigation arguments.
  */
 @Composable
-fun ArcLiveTvScreen(showBuiltInHeader: Boolean = true) {
+internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean = true) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val client = remember { IptvProviderClient() }
@@ -57,11 +57,11 @@ fun ArcLiveTvScreen(showBuiltInHeader: Boolean = true) {
     var password by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    var channels by remember { mutableStateOf(emptyList<M3uEntry>()) }
+    val channels = session.channels
     var group by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var playing by remember { mutableStateOf<M3uEntry?>(null) }
-    var editing by remember { mutableStateOf(true) }
+    var editing by remember { mutableStateOf(channels.isEmpty()) }
 
     playing?.let { channel ->
         BackHandler { playing = null }
@@ -78,7 +78,7 @@ fun ArcLiveTvScreen(showBuiltInHeader: Boolean = true) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Add your IPTV provider", color = NuvioTheme.colors.TextPrimary,
                     style = MaterialTheme.typography.titleLarge)
-                Text("Use a playlist or account you are authorized to access. Preview: details are not saved.",
+                Text("Use a playlist or account you are authorized to access. Preview: channels are kept while the app session is open; login details are not saved.",
                     color = NuvioTheme.colors.TextSecondary)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LiveButton(if (!xtream) "M3U (selected)" else "M3U",
@@ -102,7 +102,7 @@ fun ArcLiveTvScreen(showBuiltInHeader: Boolean = true) {
                         scope.launch {
                             try {
                                 val result = client.load(source, context.cacheDir)
-                                channels = result.channelList.entries
+                                session.channels = result.channelList.entries
                                 group = null
                                 query = ""
                                 editing = false
@@ -177,7 +177,7 @@ private fun LiveButton(label: String, modifier: Modifier = Modifier, enabled: Bo
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-private fun ArcLivePlayer(channel: M3uEntry, onBack: () -> Unit) {
+internal fun ArcLivePlayer(channel: M3uEntry, onBack: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var error by remember(channel) { mutableStateOf(false) }

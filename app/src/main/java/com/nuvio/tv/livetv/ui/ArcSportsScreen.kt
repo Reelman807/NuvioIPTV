@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +16,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.LocalContentFocusRequester
 import com.nuvio.tv.livetv.sports.ArcSportsFeed
+import com.nuvio.tv.livetv.sports.ArcBroadcasterMatcher
+import com.nuvio.tv.livetv.data.M3uEntry
 import com.nuvio.tv.livetv.sports.GameState
 import com.nuvio.tv.livetv.sports.SportsEvent
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -24,7 +27,7 @@ import java.util.Date
 
 /** Initial Sports route. Broadcaster names are listings, not verified playable channels. */
 @Composable
-fun ArcSportsScreen(showBuiltInHeader: Boolean = true, onOpenLiveTv: () -> Unit) {
+internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean = true, onOpenLiveTv: () -> Unit) {
     val leagues = remember { ArcSportsFeed.leagues }
     val feed = remember { ArcSportsFeed() }
     val focus = LocalContentFocusRequester.current
@@ -34,6 +37,8 @@ fun ArcSportsScreen(showBuiltInHeader: Boolean = true, onOpenLiveTv: () -> Unit)
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var hideScores by remember { mutableStateOf(false) }
+    var selectedEvent by remember { mutableStateOf<SportsEvent?>(null) }
+    var playing by remember { mutableStateOf<M3uEntry?>(null) }
     LaunchedEffect(league, refresh) {
         val selected = league ?: return@LaunchedEffect
         loading = true
@@ -43,6 +48,34 @@ fun ArcSportsScreen(showBuiltInHeader: Boolean = true, onOpenLiveTv: () -> Unit)
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = true }
         finally { loading = false }
+    }
+    playing?.let { channel ->
+        BackHandler { playing = null }
+        ArcLivePlayer(channel, onBack = { playing = null })
+        return
+    }
+    val game = selectedEvent
+    if (game != null) {
+        BackHandler { selectedEvent = null }
+        val matches = remember(game, session.channels) { ArcBroadcasterMatcher.match(game.broadcasts, session.channels) }
+        Column(Modifier.fillMaxSize().background(NuvioTheme.colors.Background).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SportsButton("Back to games", Modifier.focusRequester(focus)) { selectedEvent = null }
+            Text(game.title, style = MaterialTheme.typography.headlineMedium, color = NuvioTheme.colors.TextPrimary)
+            Text("Possible matches from your playlist · broadcast not verified", color = NuvioTheme.colors.TextSecondary)
+            if (session.channels.isEmpty()) Text("Import your authorized IPTV playlist first.", color = NuvioTheme.colors.TextPrimary)
+            else if (matches.isEmpty()) Text("No matching broadcaster names were found. Browse your channels manually.", color = NuvioTheme.colors.TextPrimary)
+            SportsButton("Open Live TV") { onOpenLiveTv() }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(matches) { match ->
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SportsButton(match.channel.name, Modifier.fillMaxWidth()) { playing = match.channel }
+                        Text("Listed broadcaster: ${match.broadcaster}", color = NuvioTheme.colors.TextSecondary)
+                    }
+                }
+            }
+        }
+        return
     }
     Column(Modifier.fillMaxSize().background(NuvioTheme.colors.Background)
         .padding(start = 28.dp, end = 24.dp, top = 24.dp, bottom = 16.dp),
@@ -86,7 +119,9 @@ fun ArcSportsScreen(showBuiltInHeader: Boolean = true, onOpenLiveTv: () -> Unit)
                         }
                         Text(if (event.broadcasts.isEmpty()) "No broadcasters listed" else "Listed: ${event.broadcasts.joinToString(" · ")}",
                             color = NuvioTheme.colors.TextSecondary)
-                        SportsButton("Browse my channels") { onOpenLiveTv() }
+                        if (event.state == GameState.LIVE || event.state == GameState.PRE) {
+                            SportsButton("Find my channels") { selectedEvent = event }
+                        }
                     }
                 }
             }
