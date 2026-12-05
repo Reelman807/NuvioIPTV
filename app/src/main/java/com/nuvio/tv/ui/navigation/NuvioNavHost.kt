@@ -117,7 +117,7 @@ private fun PlaybackNavHost(
 ) {
     val playbackAvailability = LocalPlaybackAvailability.current
     val context = LocalContext.current
-    val iptvSession = androidx.compose.runtime.remember { com.nuvio.tv.livetv.ui.ArcIptvSession() }
+    val iptvSession = androidx.compose.runtime.remember(context) { com.nuvio.tv.livetv.ui.ArcIptvSession(context.applicationContext) }
     val scoutNav: com.nuvio.tv.ui.screens.scout.ScoutNavViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val scoutMixNav: com.nuvio.tv.ui.screens.scout.ScoutMixNavViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     fun isStreamToPlayer(from: String, to: String): Boolean {

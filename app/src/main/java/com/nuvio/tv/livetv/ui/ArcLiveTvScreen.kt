@@ -69,6 +69,8 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     var playing by remember { mutableStateOf<M3uEntry?>(null) }
     var editing by remember { mutableStateOf(channels.isEmpty()) }
     var showTimeline by remember { mutableStateOf(false) }
+    var favouritesOnly by remember { mutableStateOf(false) }
+    var showMultiview by remember { mutableStateOf(false) }
 
     LaunchedEffect(store) {
         try {
@@ -86,6 +88,11 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
         catch (_: Exception) { message = "Saved provider could not be read. Enter the details again." }
     }
 
+    if (showMultiview) {
+        BackHandler { showMultiview = false }
+        ArcMultiviewScreen(session, onBack = { showMultiview = false })
+        return
+    }
     playing?.let { channel ->
         BackHandler { playing = null }
         ArcLivePlayer(channel, onBack = { playing = null })
@@ -93,8 +100,8 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     }
     if (showTimeline && session.guide.isNotEmpty()) {
         BackHandler { showTimeline = false }
-        val visible = remember(channels, group, query) {
-            channels.filter { (group == null || it.group == group) && it.name.contains(query, true) }
+        val visible = remember(channels, group, query, favouritesOnly, session.favouriteChannels) {
+            channels.filter { (group == null || it.group == group) && it.name.contains(query, true) && (!favouritesOnly || session.isFavourite(it)) }
         }
         ArcGuideScreen(visible, session.guide, session.guideTime,
             onBack = { showTimeline = false },
@@ -145,6 +152,7 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                                 withContext(Dispatchers.IO) { store.clear() }
                                 rememberProvider = false
                                 session.source = null
+                                session.multiview = emptyList()
                                 session.channels = emptyList()
                                 session.guideUrls = emptyList()
                                 session.guide = emptyMap()
@@ -167,6 +175,7 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                             try {
                                 val result = client.load(source, context.cacheDir)
                                 session.source = source
+                                session.multiview = emptyList()
                                 session.channels = result.channelList.entries
                                 session.guideUrls = result.guideUrls
                                 session.guide = emptyMap()
@@ -193,8 +202,8 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
             }
         } else {
             val groups = remember(channels) { channels.mapNotNull { it.group }.distinct().sorted() }
-            val visible = remember(channels, group, query) {
-                channels.filter { (group == null || it.group == group) && it.name.contains(query, true) }
+            val visible = remember(channels, group, query, favouritesOnly, session.favouriteChannels) {
+                channels.filter { (group == null || it.group == group) && it.name.contains(query, true) && (!favouritesOnly || session.isFavourite(it)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 LiveButton("Change provider", Modifier.focusRequester(contentFocus), enabled = !guideLoading) { editing = true }
@@ -218,6 +227,10 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                 if (session.guide.isNotEmpty()) LiveButton("TV guide") { showTimeline = true }
                 Text("${visible.size} channels", color = NuvioTheme.colors.TextSecondary)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                LiveButton(if (favouritesOnly) "Favourites •" else "Favourites") { favouritesOnly = !favouritesOnly }
+                LiveButton("Multiview (${session.multiview.size}/2)", enabled = session.multiview.isNotEmpty()) { showMultiview = true }
+            }
             LiveField(query, { query = it }, "Search channels")
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 LazyColumn(Modifier.width(180.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -233,11 +246,18 @@ internal fun ArcLiveTvScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                         val current = listings.firstOrNull { it.isLive(now) }
                         val next = listings.firstOrNull { it.startMs > now }
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        LiveButton(channel.name, Modifier.fillMaxWidth()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LiveButton(channel.name, Modifier.weight(1f)) {
                             if (channel.drm != null) message = "Protected channels are not supported in this preview"
                             else if (!channel.url.startsWith("http://", true) && !channel.url.startsWith("https://", true))
                                 message = "This channel format is not supported in the preview"
                             else { message = null; playing = channel }
+                        }
+                        LiveButton(if (session.isFavourite(channel)) "★" else "☆") { session.toggleFavourite(channel) }
+                        LiveButton(if (session.inMultiview(channel)) "−" else "+",
+                            enabled = session.inMultiview(channel) || (session.multiview.size < 2 && session.canPlay(channel))) {
+                            session.toggleMultiview(channel)
+                        }
                         }
                         current?.let { Text("Now: ${it.title}", color = NuvioTheme.colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         next?.let { Text("Next: ${it.title}", color = NuvioTheme.colors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }

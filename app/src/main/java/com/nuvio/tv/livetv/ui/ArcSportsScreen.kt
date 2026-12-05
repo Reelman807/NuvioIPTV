@@ -46,6 +46,8 @@ internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var hideScores by remember { mutableStateOf(false) }
+    var favouritesOnly by remember { mutableStateOf(false) }
+    var showMultiview by remember { mutableStateOf(false) }
     var selectedEvent by remember { mutableStateOf<SportsEvent?>(null) }
     var playing by remember { mutableStateOf<M3uEntry?>(null) }
     LaunchedEffect(league, refresh) {
@@ -57,6 +59,11 @@ internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = true }
         finally { loading = false }
+    }
+    if (showMultiview) {
+        BackHandler { showMultiview = false }
+        ArcMultiviewScreen(session, onBack = { showMultiview = false })
+        return
     }
     playing?.let { channel ->
         BackHandler { playing = null }
@@ -88,6 +95,7 @@ internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SportsButton("Open Live TV") { onOpenLiveTv() }
+                SportsButton("Multiview (${session.multiview.size}/2)") { showMultiview = true }
                 if (session.guideUrls.isNotEmpty() && !guideLoading) SportsButton("Refresh guide") {
                     val source = session.source ?: return@SportsButton
                     guideLoading = true
@@ -113,7 +121,14 @@ internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(matches) { match ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SportsButton(match.channel.name, Modifier.fillMaxWidth()) { playing = match.channel }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SportsButton(match.channel.name, Modifier.weight(1f)) { playing = match.channel }
+                            if (session.inMultiview(match.channel) || session.multiview.size < 2) {
+                                SportsButton(if (session.inMultiview(match.channel)) "Remove" else "+ Multiview") {
+                                    session.toggleMultiview(match.channel)
+                                }
+                            }
+                        }
                         Text(match.program?.let {
                             "Guide: ${it.title} · " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it.startMs))
                         } ?: "Broadcaster suggestion: ${match.broadcaster.orEmpty()}", color = NuvioTheme.colors.TextSecondary)
@@ -133,18 +148,25 @@ internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
             SportsButton(if (hideScores) "Show scores" else "Hide scores") { hideScores = !hideScores }
             SportsButton("Open Live TV") { onOpenLiveTv() }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SportsButton(if (favouritesOnly) "My teams •" else "My teams") { favouritesOnly = !favouritesOnly }
+            SportsButton("Multiview (${session.multiview.size}/2)") { showMultiview = true }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(leagues) { item ->
                 SportsButton(if (item == league) "${item.short} •" else item.short) { league = item }
             }
         }
         Text("Game schedules and listed broadcasters · ESPN", color = NuvioTheme.colors.TextSecondary)
+        val visibleEvents = if (favouritesOnly) events.filter { event ->
+            event.sides.any { it.team.key in session.favouriteTeams }
+        } else events
         when {
             loading -> Text("Loading events…", color = NuvioTheme.colors.TextPrimary)
             error -> Text("Unable to load sports events. Try Refresh.", color = NuvioTheme.colors.TextPrimary)
-            events.isEmpty() -> Text("No events listed for these dates.", color = NuvioTheme.colors.TextSecondary)
+            visibleEvents.isEmpty() -> Text(if (favouritesOnly) "No games for your favourite teams in this league. Turn off My teams to follow a team." else "No events listed for these dates.", color = NuvioTheme.colors.TextSecondary)
             else -> LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(events, key = { it.id }) { event ->
+                items(visibleEvents, key = { it.id }) { event ->
                     val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(event.startMs))
                     val state = when (event.state) {
                         GameState.LIVE -> "LIVE"
@@ -165,6 +187,14 @@ internal fun ArcSportsScreen(session: ArcIptvSession, showBuiltInHeader: Boolean
                         }
                         Text(if (event.broadcasts.isEmpty()) "No broadcasters listed" else "Listed: ${event.broadcasts.joinToString(" · ")}",
                             color = NuvioTheme.colors.TextSecondary)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            event.sides.forEach { side ->
+                                val team = side.team
+                                SportsButton((if (team.key in session.favouriteTeams) "★ " else "☆ ") + team.abbr) {
+                                    session.toggleTeam(team.key)
+                                }
+                            }
+                        }
                         if (event.state == GameState.LIVE || event.state == GameState.PRE) {
                             SportsButton("Find my channels") { selectedEvent = event }
                         }
